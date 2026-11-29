@@ -1,0 +1,6 @@
+# WaterWise dashboard runtime deps (Python 3.10+)
+streamlit>=1.40
+plotly>=5.20
+pandas>=2.0
+psycopg2-binary>=2.9
+python-dotenv>=1.0

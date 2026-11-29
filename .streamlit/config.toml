@@ -1,0 +1,14 @@
+# WaterWise dashboard theme (matches the WaterWise web app: light, blue accents).
+[theme]
+base = "light"
+primaryColor = "#0B84D8"
+backgroundColor = "#FCFDFE"
+secondaryBackgroundColor = "#F3F7FB"
+textColor = "#0F172A"
+font = "sans serif"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
