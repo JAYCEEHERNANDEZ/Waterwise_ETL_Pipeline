@@ -609,15 +609,15 @@ Each transformation batch run records the following fields for monitoring, troub
 
 ```json
 {
-  "run_id": "ww-transform-2026-03-10-0200-7b3e42",
+  "run_id": "ww-transform-2026-03-10-0115-7b3e42",
   "parent_run_id": "ww-extract-2026-03-10-0100-4f2a91",
-  "batch_id": "ww-transform-2026-03-10-0200-7b3e42-b1",
+  "batch_id": "ww-transform-2026-03-10-0115-7b3e42-b1",
   "batch_window_start": "2026-03-09T01:00:00+08:00",
   "batch_window_end": "2026-03-10T01:00:00+08:00",
   "reference_date": "2026-03-10",
   "table_name": "fact_billing",
-  "transformation_started_at": "2026-03-10T02:01:12+08:00",
-  "transformation_ended_at": "2026-03-10T02:01:39+08:00",
+  "transformation_started_at": "2026-03-10T01:15:12+08:00",
+  "transformation_ended_at": "2026-03-10T01:15:39+08:00",
   "transformation_status": "WARNING",
   "records_read": 1250,
   "records_output": 1239,
