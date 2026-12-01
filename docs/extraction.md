@@ -25,13 +25,13 @@ The objective of the WaterWise Data Extraction Stage is to extract the required 
 | Item | Description |
 | --- | --- |
 | **Extraction tool** | Python |
-| **Orchestration tool** | Apache Airflow |
+| **Orchestration tool** | The `extract` task in Apache Airflow DAG `waterwise_daily_etl` (`pipeline/dag_waterwise_daily_etl.py`) |
 | **Extraction type** | Scheduled batch extraction |
-| **Extraction mode** | Incremental extraction |
+| **Extraction mode** | Full snapshot for scheduled DAG runs (`--full`); incremental mode remains available for manual/CLI runs |
 
 The extraction process follows this sequence:
 
-1. Apache Airflow starts the scheduled extraction job.
+1. At 01:00 Asia/Manila, the combined Airflow DAG starts and runs the extraction task first.
 2. Python makes the connection to the WaterWise Supabase/PostgreSQL database.
 3. Python fetches the desired records from the chosen tables.
 4. The records extracted are placed in the rawdata staging.
@@ -49,7 +49,7 @@ For incremental extraction, the extraction window is determined per table:
 | `billing` | `billing_date`, `updated_at` | Extract rows where `billing_date >= window_start` |
 | `payments` | `payment_date`, `created_at` | Extract rows where `payment_date >= window_start` |
 
-Initial load is a full extraction. Succeeding runs are incremental using the stored `last_successful_run` timestamp from the extraction log.
+The incremental window applies to manual/CLI incremental runs. The scheduled Airflow DAG uses full mode, so each scheduled run extracts a complete snapshot.
 
 **Parent backfill:** an incremental delta may reference parents outside its window (e.g. a new payment for an older bill). After extraction and before the referential check, the extractor fetches those missing parents by PK (`payments` → `billing` → `consumption` → `consumers`) and stages them with the delta, noting `parent-lookup: +N rows` in the run log. Parents genuinely absent in the source still FAIL the referential check.
 
@@ -58,9 +58,9 @@ Initial load is a full extraction. Succeeding runs are incremental using the sto
 | Item | Value |
 | --- | --- |
 | Frequency | Daily scheduled batch |
-| Airflow DAG | `waterwise_daily_extraction` |
-| Scheduled time | Once daily (off-peak, e.g. 01:00 Asia/Manila) |
-| Retry | Up to 3 retries with backoff on connection/query failure |
+| Airflow DAG and task | `waterwise_daily_etl` — `extract` |
+| Scheduled time | Daily at 01:00 Asia/Manila; `transform` and `load` follow sequentially in the same DAG run |
+| Retry | Airflow allows up to 3 retries, 5 minutes apart, for extraction task errors |
 | Load mode | Full load every scheduled run (complete daily snapshot; incremental windows remain available for manual/CLI runs) |
 
 ### 1.5 Extraction Scope

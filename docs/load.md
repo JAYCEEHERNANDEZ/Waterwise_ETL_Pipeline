@@ -14,7 +14,7 @@ This pipeline is **batch only**. Data is loaded in scheduled, bounded batches. S
 
 - **Load Input**
   - **Name and location of the transformed output:** CSV files (UTF-8, with header) received from the Transformation Stage at `transformed/<table>/<run_date>/<table>_<run_date>.csv`, for `dim_purok`, `dim_consumer`, `fact_consumption`, `fact_billing`, and `fact_payment`. Each file comes with a `.schema.json` file (column list and NOT NULL columns) and a transformation run log at `logs/waterwise-transformation/<run_date>/<run_id>_<table>.json` (status, record counts, file checksums).
-  - **Transformation run ID:** the `run_id` of the Stage 2 run, e.g. `ww-transform-2026-03-10-0200-7b3e42`.
+  - **Transformation run ID:** the `run_id` of the Stage 2 run, e.g. `ww-transform-2026-03-10-<HHMM>-7b3e42`. Stage 2 runs after extraction in the combined Airflow DAG; its actual start time depends on how long extraction takes.
   - **Batch ID:** one batch per transformation run date, `ww-batch-<run_date>`, e.g. `ww-batch-2026-03-10`.
   - **Batch window:** `batch_window_start` to `batch_window_end` from the transformation log, e.g. `2026-03-10T00:00:00+08:00` to `2026-03-10T23:59:59+08:00`. Each daily batch is a complete snapshot, because the scheduled extraction runs in full mode (`docs/extraction.md` §1.4).
 - **Target System**
@@ -22,18 +22,19 @@ This pipeline is **batch only**. Data is loaded in scheduled, bounded batches. S
   - **Database management system:** PostgreSQL (Supabase).
   - **Target schema:** `warehouse`, created by `db/warehouse_schema.sql`.
 - **Load Method**
-  - **Load tool:** Python 3.10+ with `psycopg2` (`pipeline/load.py`), scheduled by Apache Airflow (DAG `waterwise_daily_load`).
-  - **Batch frequency and schedule:** daily at 03:00 Asia/Manila, after the 02:00 transformation completes.
+  - **Load tool:** Python 3.10+ with `psycopg2` (`pipeline/load.py`), invoked by the `load` task in Apache Airflow DAG `waterwise_daily_etl` (`pipeline/dag_waterwise_daily_etl.py`).
+  - **Batch frequency and schedule:** the combined DAG starts daily at 01:00 Asia/Manila. Its tasks run sequentially: `extract` (full extraction) → `transform` → `load`. The load task starts after extraction and transformation complete, so its actual start depends on their duration.
+  - **Retries:** Airflow allows up to 3 retries, 5 minutes apart, for retryable task errors. Warehouse connection errors are retryable. Transformation or load validation outcomes of REJECTED or MANUAL REVIEW stop the downstream flow and require correction or reviewer action rather than an automatic retry. See `DOCKER.md` for Docker operation and manual-review commands.
   - **How data is written:** bulk insert followed by merge/upsert. Each CSV is bulk-inserted into a temporary staging table, then merged into the target table with one `INSERT ... ON CONFLICT ... DO UPDATE` statement per table. No row-by-row inserts are used.
 - **Load Scope**
   - **Tables loaded and order:** dimensions before facts, parents before children: `dim_purok` → `dim_consumer` → `fact_consumption` → `fact_billing` → `fact_payment`. One `load_log` row is written per table per run.
-  - **Expected number of records and time window:** up to about 50,000 rows in total per batch (a full snapshot of one barangay water system). The load must finish within 15 minutes (by 03:15), before office hours when dashboards are used.
+  - **Expected number of records and time window:** up to about 50,000 rows in total per batch (a full snapshot of one barangay water system). The load task should finish within 15 minutes of starting; its start time depends on the preceding DAG tasks.
 - **Limitations and Assumptions**
   - **Limitations:**
     - The load depends on the availability of the warehouse Supabase project and on network access to it.
     - The Supabase free plan limits the database to 500 MB of storage, has no automatic backups, and pauses a project after about 7 days without activity.
     - The connection goes through the Supabase pooler, which limits the number of connections; the load uses two.
-    - The load runs off-peak (03:00). Dashboards only read data and are not blocked by the load, so no locking window during business hours is needed.
+    - The combined DAG starts off-peak (01:00), and the load runs after its extraction and transformation tasks. Dashboards only read data and are not blocked by the load, so no locking window during business hours is needed.
   - **Account or role used for loading:** role `etl_loader`. Privileges: `USAGE` on schema `warehouse`; `SELECT`, `INSERT`, `UPDATE` on the dimension and fact tables; `SELECT`, `INSERT` on `load_log`; temporary tables. It has no `DELETE`, no DDL, and no access to the main database. Dashboards use a separate read-only role, `warehouse_reader`. The connection string is kept in the `WAREHOUSE_DB_URL` environment variable and is never written in documentation, code, or logs.
 
 **Requirement:** The load uses only the data handed over from the Transformation Stage. Nothing is re-extracted or re-transformed in this stage.
@@ -211,14 +212,14 @@ One record is written per target table per load run.
 
 | Field | Purpose | Example |
 | --- | --- | --- |
-| `run_id` | Unique ID of the pipeline run | `ww-load-2026-03-10-0300-a1b2c3` |
-| `transformation_run_id` | Link to the transformation run | `ww-transform-2026-03-10-0200-7b3e42` |
+| `run_id` | Unique ID of the pipeline run | `ww-load-2026-03-10-<HHMM>-a1b2c3` |
+| `transformation_run_id` | Link to the transformation run | `ww-transform-2026-03-10-<HHMM>-7b3e42` |
 | `batch_id` | Batch being loaded | `ww-batch-2026-03-10` |
 | `batch_window` | Date range covered by the batch | `2026-03-10 to 2026-03-10` |
 | `table_name` | Target table | `fact_billing` |
 | `load_type` | Full or incremental load | `INCREMENTAL` |
-| `load_start_ts` | When the table load started | `2026-03-10 03:00:04` |
-| `load_end_ts` | When the table load ended | `2026-03-10 03:00:19` |
+| `load_start_ts` | When the table load started | `2026-03-10 01:45:04` |
+| `load_end_ts` | When the table load ended | `2026-03-10 01:45:19` |
 | `load_duration_sec` | Time taken to load the table | `15` |
 | `records_received` | Rows received from transformation | `12,395` |
 | `records_inserted` | New rows written | `210` |
@@ -272,7 +273,7 @@ Operational logs (JSON files, 90 days) are kept separately from audit records (`
 - **Manual Review**
   - **Validation condition:** the non-critical checks — storage warning, rejected records warning, null check, load duration.
   - **Acceptance criteria:** no critical check fails, but one or more non-critical checks give a warning, for example a small number of rejected records within the 1% tolerance.
-  - **Pipeline action:** hold publication — the transaction is rolled back so nothing is published — and notify the owner. After review, the batch is run again with `--accept-warnings "<reviewer>"`, which commits it and records the reviewer.
+  - **Pipeline action:** hold publication — the transaction is rolled back so nothing is published — and notify the owner. After review, run the load again with `--accept-warnings "<reviewer>"`, which commits it and records the reviewer. If Stage 2 marked the handover MANUAL REVIEW, the combined DAG stops at the transform task; a reviewer must explicitly release it with `--handover-released-by "<reviewer>"` when running the load. If both the handover and load checks need review, pass both options.
   - **Decision:** manual. **Responsible:** data engineer / Super Admin.
 - **Rejection or Failure**
   - **Validation condition:** any critical check.
@@ -292,7 +293,7 @@ Operational logs (JSON files, 90 days) are kept separately from audit records (`
 | --- | --- | --- |
 | All tables PASS | APPROVED | Mark batch complete, publish data |
 | One or more non-critical WARNING | MANUAL REVIEW | Hold publication, notify owner |
-| One or more critical FAIL | REJECTED | Roll back, retry, or stop |
+| One or more critical FAIL | REJECTED | Roll back; retry only transient connection failures, otherwise fix the cause before rerunning |
 
 | Validation Summary | Result |
 | --- | --- |
