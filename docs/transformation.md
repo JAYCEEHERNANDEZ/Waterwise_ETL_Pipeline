@@ -41,10 +41,10 @@ Concrete handover artifacts consumed by this stage:
 | Item | Description |
 | --- | --- |
 | **Transformation tool** | Python 3.10+ (stdlib `csv`, `decimal`, `hashlib`, `datetime`) |
-| **Orchestration tool** | Apache Airflow — DAG `waterwise_daily_transformation` |
-| **Frequency / schedule** | Daily at 02:00 Asia/Manila (30 minutes after the Stage 1 01:00 extraction) |
+| **Orchestration tool** | The `transform` task in Apache Airflow DAG `waterwise_daily_etl` (`pipeline/dag_waterwise_daily_etl.py`) |
+| **Frequency / schedule** | Daily DAG start at 01:00 Asia/Manila; transformation runs after extraction completes in the same DAG run, so its actual start depends on extraction duration |
 | **Batch size** | All records staged by the parent extraction run (one extraction run = one transformation batch) |
-| **Retry** | Up to 3 retries, 5-minute backoff, on file-read or parse failure |
+| **Retry** | Up to 3 retries, 5 minutes apart, for retryable task errors; REJECTED and MANUAL REVIEW outcomes are terminal and stop downstream tasks |
 | **Rerun model** | Re-read the same staged batch and overwrite the output for that run date |
 | **Idempotency** | **Yes.** Running the same batch twice produces byte-identical output and never duplicates rows. See Section 1.4. |
 
@@ -580,15 +580,15 @@ Each transformation batch run records the following fields for monitoring, troub
 
 | Field | Purpose | Example value / format |
 | --- | --- | --- |
-| `run_id` | Unique ID of the transformation run | `ww-transform-2026-03-10-0200-7b3e42` |
+| `run_id` | Unique ID of the transformation run | `ww-transform-2026-03-10-0115-7b3e42` |
 | `parent_run_id` | Stage 1 `pipeline_run_id` this batch came from (referenced, not duplicated) | `ww-extract-2026-03-10-0100-4f2a91` |
-| `batch_id` | Unique ID of the batch within the run | `ww-transform-2026-03-10-0200-7b3e42-b1` |
+| `batch_id` | Unique ID of the batch within the run | `ww-transform-2026-03-10-0115-7b3e42-b1` |
 | `batch_window_start` | Start of the processed data range | `2026-03-09T01:00:00+08:00` |
 | `batch_window_end` | End of the processed data range | `2026-03-10T01:00:00+08:00` |
 | `reference_date` | "Today" used by all date-relative derivations (B-08, B-09, B-10) | `2026-03-10` |
 | `table_name` | Output table produced | `fact_billing` |
-| `transformation_started_at` | Stage start timestamp | `2026-03-10T02:00:00+08:00` |
-| `transformation_ended_at` | Stage end timestamp | `2026-03-10T02:03:41+08:00` |
+| `transformation_started_at` | Stage start timestamp | `2026-03-10T01:15:00+08:00` |
+| `transformation_ended_at` | Stage end timestamp | `2026-03-10T01:18:41+08:00` |
 | `transformation_status` | Final status | `SUCCESS` / `WARNING` / `FAILED` |
 | `records_read` | Rows received from the staged CSV | `1250` |
 | `records_output` | Rows written to the output table | `1239` |
